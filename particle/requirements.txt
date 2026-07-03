@@ -1,0 +1,15 @@
+# venv built with python3.11 (homebrew) — cp314 wheels unavailable for scipy/scikit-image
+numpy
+opencv-python-headless
+scipy
+scikit-image
+matplotlib
+pytest
+gradio
+# Path A (SAM2): the Compute button runs SAM2 by default. torchvision is required by
+# transformers' Sam2ImageProcessor (its absence raised "Sam2ImageProcessor requires the
+# Torchvision library"); torch and torchvision versions must match. SAM output is
+# version-dependent (see the .cache note in app.py), so these are pinned.
+torch==2.12.1
+torchvision==0.27.1
+transformers==5.12.1

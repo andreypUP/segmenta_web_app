@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Step 7 — Local-Contrast Threshold, Explained Visually</title>
+<style>
+  :root{
+    --bg:#0f1115; --panel:#171a21; --ink:#e8eaed; --muted:#9aa3af;
+    --pore:#ff4d4d; --matrix:#5b6472; --good:#34d399; --bad:#f87171;
+    --accent:#60a5fa; --line:#2a2f3a; --warn:#fbbf24;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  .wrap{max-width:920px;margin:0 auto;padding:48px 22px 120px}
+  h1{font-size:32px;line-height:1.2;margin:0 0 6px}
+  h2{font-size:23px;margin:54px 0 6px;padding-top:18px;border-top:1px solid var(--line)}
+  h3{font-size:18px;margin:30px 0 4px;color:var(--accent)}
+  p{margin:12px 0}
+  .lead{color:var(--muted);font-size:18px;margin-top:0}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;
+    padding:22px 24px;margin:22px 0}
+  .fig{background:var(--panel);border:1px solid var(--line);border-radius:14px;
+    padding:18px;margin:24px 0;text-align:center}
+  .cap{color:var(--muted);font-size:14px;margin-top:10px;text-align:left}
+  .cap b{color:var(--ink)}
+  code{background:#1f2430;padding:2px 7px;border-radius:6px;font-size:14px;
+    font-family:"SF Mono",Menlo,Consolas,monospace;color:#a5d6ff}
+  .formula{font-size:20px;text-align:center;background:#1f2430;border-radius:10px;
+    padding:18px;margin:16px 0;font-family:"SF Mono",Menlo,Consolas,monospace}
+  .pore{color:var(--pore);font-weight:600}
+  .matrix{color:#9fb0c8;font-weight:600}
+  .good{color:var(--good);font-weight:600}
+  .bad{color:var(--bad);font-weight:600}
+  table{width:100%;border-collapse:collapse;margin:18px 0;font-size:15px}
+  th,td{padding:10px 12px;text-align:left;border-bottom:1px solid var(--line)}
+  th{color:var(--muted);font-weight:600;font-size:13px;text-transform:uppercase;letter-spacing:.04em}
+  .tag{display:inline-block;font-size:12px;font-weight:700;padding:3px 9px;border-radius:20px;
+    letter-spacing:.03em}
+  .tag.rej{background:rgba(248,113,113,.15);color:var(--bad)}
+  .tag.win{background:rgba(52,211,153,.15);color:var(--good)}
+  .tag.now{background:rgba(96,165,250,.15);color:var(--accent)}
+  .callout{border-left:3px solid var(--accent);padding:6px 0 6px 18px;margin:20px 0;color:var(--muted)}
+  .callout.win{border-color:var(--good)}
+  .callout.bad{border-color:var(--bad)}
+  ul{margin:12px 0;padding-left:22px}
+  li{margin:7px 0}
+  .step-num{display:inline-flex;align-items:center;justify-content:center;
+    width:30px;height:30px;border-radius:50%;background:var(--accent);color:#0b0e13;
+    font-weight:800;margin-right:10px;font-size:15px;flex:0 0 auto}
+  .pipe{display:flex;flex-wrap:wrap;gap:10px;align-items:stretch;margin:18px 0}
+  .pipe .box{flex:1;min-width:150px;background:#1f2430;border:1px solid var(--line);
+    border-radius:10px;padding:12px 14px}
+  .pipe .box b{display:block;color:var(--accent);margin-bottom:3px;font-size:15px}
+  .pipe .box span{font-size:13px;color:var(--muted)}
+  .arrow{align-self:center;color:var(--muted);font-size:22px}
+  .toc a{color:var(--accent);text-decoration:none}
+  .toc a:hover{text-decoration:underline}
+  .footer{color:var(--muted);font-size:13px;margin-top:60px;border-top:1px solid var(--line);padding-top:18px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>Why “Step 7” works — in pictures</h1>
+<p class="lead">How the local-contrast (Niblack) threshold decides what is a pore,
+and why it beats the textbook method (Otsu) on these SEM images.</p>
+
+<div class="card toc">
+  <b>On this page</b>
+  <ul>
+    <li><a href="#problem">1. The problem: which pixels are pores?</a></li>
+    <li><a href="#otsu">2. How Otsu thinks (and why it breaks here)</a></li>
+    <li><a href="#histogram">3. The real reason: the histogram has no valley</a></li>
+    <li><a href="#step7">4. How Step 7 thinks: ask the neighbours</a></li>
+    <li><a href="#formula">5. The one formula, decoded</a></li>
+    <li><a href="#drift">6. The killer test: same sample, different photos</a></li>
+    <li><a href="#recipe">7. The full Step 7 recipe (the plumbing)</a></li>
+    <li><a href="#bottom">8. Bottom line</a></li>
+  </ul>
+</div>
+
+<!-- ============================================================= -->
+<h2 id="problem">1. The problem: which pixels are pores?</h2>
+<p>A pore is a <span class="pore">dark hole</span> (void) in a <span class="matrix">lighter solid</span>
+(the zeolite matrix). The computer only sees a grid of brightness numbers,
+0 (black) → 255 (white). Our whole job is to draw a line: below it = pore, above it = solid.</p>
+
+<div class="fig">
+<svg viewBox="0 0 760 230" width="100%" role="img" aria-label="An SEM image is a grid of brightness values; we must label each as pore or solid">
+  <!-- left: a tiny image patch -->
+  <text x="20" y="22" fill="#9aa3af" font-size="13">What the camera shows</text>
+  <g font-family="monospace" font-size="13">
+    <!-- 5x5 grid of grays -->
+    <!-- generate -->
+    <g>
+      <!-- row colors chosen to look like a dark pore blob bottom-left -->
+      <rect x="20"  y="35" width="34" height="34" fill="#8f97a3"/>
+      <rect x="54"  y="35" width="34" height="34" fill="#7e8794"/>
+      <rect x="88"  y="35" width="34" height="34" fill="#8a929e"/>
+      <rect x="122" y="35" width="34" height="34" fill="#959dab"/>
+      <rect x="156" y="35" width="34" height="34" fill="#8a929e"/>
+
+      <rect x="20"  y="69" width="34" height="34" fill="#7e8794"/>
+      <rect x="54"  y="69" width="34" height="34" fill="#3a3f49"/>
+      <rect x="88"  y="69" width="34" height="34" fill="#2c313b"/>
+      <rect x="122" y="69" width="34" height="34" fill="#737c89"/>
+      <rect x="156" y="69" width="34" height="34" fill="#8a929e"/>
+
+      <rect x="20"  y="103" width="34" height="34" fill="#3a3f49"/>
+      <rect x="54"  y="103" width="34" height="34" fill="#23272f"/>
+      <rect x="88"  y="103" width="34" height="34" fill="#23272f"/>
+      <rect x="122" y="103" width="34" height="34" fill="#3a3f49"/>
+      <rect x="156" y="103" width="34" height="34" fill="#7e8794"/>
+
+      <rect x="20"  y="137" width="34" height="34" fill="#2c313b"/>
+      <rect x="54"  y="137" width="34" height="34" fill="#23272f"/>
+      <rect x="88"  y="137" width="34" height="34" fill="#2c313b"/>
+      <rect x="122" y="137" width="34" height="34" fill="#3a3f49"/>
+      <rect x="156" y="137" width="34" height="34" fill="#8a929e"/>
+
+      <rect x="20"  y="171" width="34" height="34" fill="#737c89"/>
+      <rect x="54"  y="171" width="34" height="34" fill="#3a3f49"/>
+      <rect x="88"  y="171" width="34" height="34" fill="#737c89"/>
+      <rect x="122" y="171" width="34" height="34" fill="#8a929e"/>
+      <rect x="156" y="171" width="34" height="34" fill="#959dab"/>
+    </g>
+  </g>
+
+  <text x="300" y="125" fill="#9aa3af" font-size="30">→</text>
+
+  <!-- right: labeled -->
+  <text x="360" y="22" fill="#9aa3af" font-size="13">What we want to decide</text>
+  <g>
+    <rect x="360" y="35"  width="34" height="34" fill="#5b6472"/>
+    <rect x="394" y="35"  width="34" height="34" fill="#5b6472"/>
+    <rect x="428" y="35"  width="34" height="34" fill="#5b6472"/>
+    <rect x="462" y="35"  width="34" height="34" fill="#5b6472"/>
+    <rect x="496" y="35"  width="34" height="34" fill="#5b6472"/>
+
+    <rect x="360" y="69"  width="34" height="34" fill="#5b6472"/>
+    <rect x="394" y="69"  width="34" height="34" fill="#ff4d4d"/>
+    <rect x="428" y="69"  width="34" height="34" fill="#ff4d4d"/>
+    <rect x="462" y="69"  width="34" height="34" fill="#5b6472"/>
+    <rect x="496" y="69"  width="34" height="34" fill="#5b6472"/>
+
+    <rect x="360" y="103" width="34" height="34" fill="#ff4d4d"/>
+    <rect x="394" y="103" width="34" height="34" fill="#ff4d4d"/>
+    <rect x="428" y="103" width="34" height="34" fill="#ff4d4d"/>
+    <rect x="462" y="103" width="34" height="34" fill="#ff4d4d"/>
+    <rect x="496" y="103" width="34" height="34" fill="#5b6472"/>
+
+    <rect x="360" y="137" width="34" height="34" fill="#ff4d4d"/>
+    <rect x="394" y="137" width="34" height="34" fill="#ff4d4d"/>
+    <rect x="428" y="137" width="34" height="34" fill="#ff4d4d"/>
+    <rect x="462" y="137" width="34" height="34" fill="#ff4d4d"/>
+    <rect x="496" y="137" width="34" height="34" fill="#5b6472"/>
+
+    <rect x="360" y="171" width="34" height="34" fill="#5b6472"/>
+    <rect x="394" y="171" width="34" height="34" fill="#ff4d4d"/>
+    <rect x="462" y="171" width="34" height="34" fill="#5b6472"/>
+    <rect x="428" y="171" width="34" height="34" fill="#5b6472"/>
+    <rect x="496" y="171" width="34" height="34" fill="#5b6472"/>
+  </g>
+  <g font-size="13">
+    <rect x="560" y="60" width="16" height="16" fill="#ff4d4d"/>
+    <text x="583" y="73" fill="#e8eaed">= pore (dark void)</text>
+    <rect x="560" y="90" width="16" height="16" fill="#5b6472"/>
+    <text x="583" y="103" fill="#e8eaed">= solid matrix</text>
+  </g>
+</svg>
+<div class="cap"><b>Thresholding</b> = turning brightness numbers into a yes/no pore label.
+The entire question is <i>where do we put the dividing line</i> — and whether one line can even do it.</div>
+</div>
+
+<!-- ============================================================= -->
+<h2 id="otsu">2. How Otsu thinks (and why it breaks here)</h2>
+<p>Otsu is the standard automatic method (it’s ImageJ’s default). It picks
+<b>one single brightness wall for the whole image</b>. Its assumption: the image
+is made of two groups — dark things and light things — with a clear gap between them.
+It looks for that gap and cuts there.</p>
+
+<div class="fig">
+<svg viewBox="0 0 760 280" width="100%" role="img" aria-label="Otsu works on a two-hump histogram, fails on a one-hump histogram">
+  <!-- LEFT: ideal bimodal -->
+  <text x="30" y="20" fill="#34d399" font-size="14" font-weight="700">What Otsu NEEDS (textbook)</text>
+  <line x1="40" y1="210" x2="350" y2="210" stroke="#2a2f3a"/>
+  <line x1="40" y1="40"  x2="40"  y2="210" stroke="#2a2f3a"/>
+  <!-- two humps -->
+  <path d="M40,210 C90,210 95,70 130,70 C165,70 170,210 195,210
+           C230,210 235,95 270,95 C305,95 310,210 350,210 Z"
+        fill="rgba(96,165,250,.18)" stroke="#60a5fa" stroke-width="2"/>
+  <!-- valley wall -->
+  <line x1="195" y1="40" x2="195" y2="210" stroke="#34d399" stroke-width="2.5" stroke-dasharray="6 4"/>
+  <text x="150" y="235" fill="#34d399" font-size="12">wall lands in the valley ✓</text>
+  <text x="95" y="60" fill="#9aa3af" font-size="11">pores</text>
+  <text x="250" y="85" fill="#9aa3af" font-size="11">matrix</text>
+  <text x="180" y="258" fill="#9aa3af" font-size="11">dark ← brightness → light</text>
+
+  <!-- RIGHT: real unimodal -->
+  <text x="420" y="20" fill="#f87171" font-size="14" font-weight="700">What we ACTUALLY have</text>
+  <line x1="430" y1="210" x2="740" y2="210" stroke="#2a2f3a"/>
+  <line x1="430" y1="40"  x2="430"  y2="210" stroke="#2a2f3a"/>
+  <!-- one mountain at black + long slope, NO valley -->
+  <path d="M430,210 C445,210 450,55 475,55 C515,55 540,150 600,185
+           C660,205 700,208 740,210 Z"
+        fill="rgba(248,113,113,.15)" stroke="#f87171" stroke-width="2"/>
+  <!-- otsu's wrong wall mid-slope -->
+  <line x1="560" y1="40" x2="560" y2="210" stroke="#f87171" stroke-width="2.5" stroke-dasharray="6 4"/>
+  <text x="500" y="235" fill="#f87171" font-size="12">no valley → wall lands mid-slope ✗</text>
+  <text x="455" y="50" fill="#9aa3af" font-size="11">everything dark, one blob</text>
+  <text x="572" y="258" fill="#9aa3af" font-size="11">→ calls 74% of the image “pore”</text>
+</svg>
+<div class="cap"><b>Otsu’s math is correct — its assumption is false here.</b> It assumes two
+separated peaks. Our SEM histogram is one mountain with a fading slope: the dark matrix and the
+pores <i>overlap</i> in brightness, so there is no gap to cut at. Otsu still picks <i>a</i> line,
+but it’s meaningless — at t=84 it labelled <b>74%</b> of the sample as pore.</div>
+</div>
+
+<!-- ============================================================= -->
+<h2 id="histogram">3. The deeper reason: brightness is not absolute</h2>
+<p>Here’s the real trap, and it’s why <b>any</b> single global wall is doomed —
+even a hand-picked one. Across a single image the lighting/exposure drifts: one
+side of the sample is brighter than the other. A pore on the bright side can be
+<i>lighter</i> than solid matrix on the dark side.</p>
+
+<div class="fig">
+<svg viewBox="0 0 760 290" width="100%" role="img" aria-label="A single global threshold fails when brightness drifts across the image">
+  <text x="30" y="20" fill="#9aa3af" font-size="13">Brightness along one line across the image (it drifts down →)</text>
+
+  <!-- axes -->
+  <line x1="40" y1="240" x2="730" y2="240" stroke="#2a2f3a"/>
+  <line x1="40" y1="40"  x2="40"  y2="240" stroke="#2a2f3a"/>
+  <text x="8" y="140" fill="#9aa3af" font-size="11" transform="rotate(-90 14,140)">brightness</text>
+
+  <!-- the matrix brightness trend (drifting down to the right) with two pore dips -->
+  <!-- trend baseline drifts from y=90 (bright) to y=170 (dark) -->
+  <path d="M40,95 C150,100 180,110 230,112
+           L250,112 C265,112 270,185 300,185 C330,185 335,118 350,118
+           C470,128 520,150 560,158
+           L585,158 C600,158 605,205 632,205 C659,205 664,165 680,165
+           C700,168 720,170 730,172"
+        fill="none" stroke="#9fb0c8" stroke-width="3"/>
+  <text x="250" y="100" fill="#9fb0c8" font-size="11">bright matrix</text>
+  <text x="620" y="150" fill="#9fb0c8" font-size="11">dark matrix</text>
+
+  <!-- two real pores (the dips) -->
+  <circle cx="285" cy="185" r="5" fill="#ff4d4d"/>
+  <text x="262" y="210" fill="#ff4d4d" font-size="11">real pore</text>
+  <circle cx="618" cy="205" r="5" fill="#ff4d4d"/>
+  <text x="595" y="228" fill="#ff4d4d" font-size="11">real pore</text>
+
+  <!-- GLOBAL WALL -->
+  <line x1="40" y1="150" x2="730" y2="150" stroke="#f87171" stroke-width="2.5" stroke-dasharray="7 5"/>
+  <text x="600" y="143" fill="#f87171" font-size="12">one global wall</text>
+
+  <!-- annotate failures -->
+  <text x="120" y="270" fill="#f87171" font-size="12">✗ dark matrix here dips below the wall → false pore</text>
+  <rect x="555" y="150" width="125" height="58" fill="rgba(248,113,113,.10)"/>
+</svg>
+<div class="cap"><b>One flat line can’t follow a sloping signal.</b> Put the wall low and you
+miss pores on the dark side; put it high and ordinary dark matrix on the dark side falls below it
+and becomes a fake pore. This is exactly why the hand-picked fixed threshold gave the
+<i>same sample</i> wildly different porosity from photo to photo (see §6).</div>
+</div>
+
+<!-- ============================================================= -->
+<h2 id="step7">4. How Step 7 thinks: ask the neighbours</h2>
+<p>Step 7 throws away the idea of one wall for the whole image. Instead,
+<b>every pixel gets its own personal wall, built from the pixels around it.</b>
+The question changes from:</p>
+
+<div class="formula" style="color:#f87171">“Is this pixel darker than <u>84</u>?” &nbsp;(absolute — breaks)</div>
+<div class="formula" style="color:#34d399">“Is this pixel darker than <u>its own neighbourhood</u>?” &nbsp;(relative — works)</div>
+
+<p>Because the wall is built from the local surroundings, when the whole region
+gets brighter or darker, the pixel <b>and</b> its wall move together — the drift cancels out.</p>
+
+<div class="fig">
+<svg viewBox="0 0 760 300" width="100%" role="img" aria-label="Step 7 builds a local wall that follows the brightness trend, catching both pores correctly">
+  <text x="30" y="20" fill="#9aa3af" font-size="13">Same line — but now the wall follows the local average</text>
+
+  <line x1="40" y1="250" x2="730" y2="250" stroke="#2a2f3a"/>
+  <line x1="40" y1="40"  x2="40"  y2="250" stroke="#2a2f3a"/>
+
+  <!-- same brightness signal -->
+  <path d="M40,95 C150,100 180,110 230,112
+           L250,112 C265,112 270,185 300,185 C330,185 335,118 350,118
+           C470,128 520,150 560,158
+           L585,158 C600,158 605,205 632,205 C659,205 664,165 680,165
+           C700,168 720,170 730,172"
+        fill="none" stroke="#9fb0c8" stroke-width="3"/>
+
+  <!-- LOCAL MEAN curve (smooth, follows trend, ignores narrow dips) -->
+  <path d="M40,98 C200,108 300,120 400,128 C500,138 620,158 730,166"
+        fill="none" stroke="#60a5fa" stroke-width="2.5"/>
+  <text x="430" y="125" fill="#60a5fa" font-size="12">local mean (neighbourhood average)</text>
+
+  <!-- LOCAL WALL = mean - margin (drawn slightly below mean) -->
+  <path d="M40,112 C200,122 300,134 400,142 C500,152 620,172 730,180"
+        fill="none" stroke="#34d399" stroke-width="2.5" stroke-dasharray="7 5"/>
+  <text x="470" y="168" fill="#34d399" font-size="12">personal wall = mean − margin</text>
+
+  <!-- pores correctly below the local wall -->
+  <circle cx="285" cy="185" r="5" fill="#ff4d4d"/>
+  <circle cx="618" cy="205" r="5" fill="#ff4d4d"/>
+  <text x="240" y="208" fill="#34d399" font-size="11">✓ below its wall → pore</text>
+  <text x="575" y="228" fill="#34d399" font-size="11">✓ below its wall → pore</text>
+  <text x="120" y="285" fill="#34d399" font-size="12">✓ dark matrix stays ABOVE its local wall → correctly NOT a pore</text>
+</svg>
+<div class="cap"><b>The green wall bends to follow the brightness.</b> A pore is flagged when it dips
+<i>below its own local wall</i>, no matter how bright or dark that part of the image is. Both pores
+are caught; the drifting dark matrix is correctly left alone. The thing Otsu couldn’t do.</div>
+</div>
+
+<!-- ============================================================= -->
+<h2 id="formula">5. The one formula, decoded</h2>
+<p>This is the entire decision (from <code>pipeline.py</code>). Don’t be scared — each piece is simple:</p>
+
+<div class="formula">
+pixel is a <span class="pore">pore</span> &nbsp;if&nbsp;
+pixel &lt; <span style="color:#60a5fa">local_mean</span> − <span style="color:#fbbf24">K</span> · <span style="color:#34d399">local_std</span>
+</div>
+
+<table>
+<tr><th>Piece</th><th>Plain meaning</th><th>Why it’s there</th></tr>
+<tr>
+  <td><span style="color:#60a5fa">local_mean</span></td>
+  <td>average brightness of the surrounding window (301&nbsp;px ≈ size of the biggest pores)</td>
+  <td>“What does <i>this neighbourhood</i> normally look like?” — cancels exposure drift</td>
+</tr>
+<tr>
+  <td><span style="color:#34d399">local_std</span></td>
+  <td>how much the brightness <i>varies</i> locally = the local contrast</td>
+  <td>A busy, high-contrast area needs a bigger dip to count; a flat area needs only a small one</td>
+</tr>
+<tr>
+  <td><span style="color:#fbbf24">K = 0.3</span></td>
+  <td>how many “units of local contrast” below the average a pixel must fall</td>
+  <td>The one tuning knob — set on the reference images</td>
+</tr>
+</table>
+
+<div class="callout">
+<b>The clever bit (this is the step 6 → step 7 upgrade):</b> the margin isn’t a fixed number — it’s
+<span class="good">K · local_std</span>. The previous method subtracted a constant <code>C</code>, but a
+constant is <i>itself</i> exposure-dependent. Scaling the margin by the local contrast makes it
+<b>self-adjusting</b>: flat shot → small variation → small margin; busy shot → bigger margin.
+That self-adjustment is what “Niblack” means.
+</div>
+
+<h3>How it’s computed fast (the box filter)</h3>
+<p>We need a mean and a std for <i>every one of ~5 million pixels</i>. Summing a 301×301 window per
+pixel would be ~90,000 additions each — far too slow. The <b>box filter</b> (integral images) gets
+both in essentially one pass, O(1) per pixel:</p>
+<div class="formula" style="font-size:16px">
+mean = boxFilter(image) &nbsp;&nbsp;•&nbsp;&nbsp; std = √( boxFilter(image²) − mean² )
+</div>
+<p class="cap" style="text-align:center">This is a “supporting technique” the thesis still reports — it changes nothing about the
+result, only the speed.</p>
+
+<!-- ============================================================= -->
+<h2 id="drift">6. The killer test: same sample, different photos</h2>
+<p>There’s no ground truth for porosity (the ImageJ numbers are human guesses, not truth).
+So how do we <i>prove</i> a method is good? With a <b>broken-instrument test</b>:</p>
+
+<div class="callout win">
+A bathroom scale that reads <b>60&nbsp;kg</b> then <b>110&nbsp;kg</b> for the same person is broken —
+you don’t need to know the true weight to know that. Likewise: <b>photograph the same sample several
+times → a good method must report nearly the same porosity every time.</b>
+</div>
+
+<p>The gap between the highest and lowest reading (in percentage points, “pp”) is the score.
+Lower = more trustworthy. There’s a floor: even one image varies <b>6–24 pp</b> just by which corner
+you look at — no method can beat that. Here’s how the methods did:</p>
+
+<div class="fig">
+<svg viewBox="0 0 760 300" width="100%" role="img" aria-label="Bar chart of porosity spread per method; lower is better">
+  <!-- y axis -->
+  <line x1="220" y1="30" x2="220" y2="250" stroke="#2a2f3a"/>
+  <text x="40" y="24" fill="#9aa3af" font-size="13">Porosity spread for the SAME sample (pp) — lower is better</text>
+
+  <!-- scale ref: 0 at x=220, 50pp at x=720  => 10pp = 100px -->
+  <!-- natural floor band 6-24 -->
+  <rect x="280" y="30" width="180" height="220" fill="rgba(96,165,250,.08)"/>
+  <text x="288" y="270" fill="#60a5fa" font-size="11">natural floor 6–24 pp (unbeatable)</text>
+  <line x1="280" y1="30" x2="280" y2="250" stroke="#60a5fa" stroke-dasharray="4 4" opacity=".5"/>
+  <line x1="460" y1="30" x2="460" y2="250" stroke="#60a5fa" stroke-dasharray="4 4" opacity=".5"/>
+
+  <!-- bars: each 34 tall -->
+  <!-- Otsu / fixed-t: 44pp -> width 440 -->
+  <g font-size="13">
+    <text x="40" y="58" fill="#e8eaed">Fixed wall</text>
+    <rect x="220" y="44" width="440" height="26" rx="4" fill="#f87171"/>
+    <text x="668" y="62" fill="#f87171" font-weight="700">44 pp</text>
+
+    <text x="40" y="100" fill="#e8eaed">Normalize + wall</text>
+    <rect x="220" y="86" width="410" height="26" rx="4" fill="#f87171"/>
+    <text x="638" y="104" fill="#f87171" font-weight="700">41 pp</text>
+
+    <text x="40" y="142" fill="#e8eaed">Adaptive mean</text>
+    <rect x="220" y="128" width="130" height="26" rx="4" fill="#fbbf24"/>
+    <text x="358" y="146" fill="#fbbf24" font-weight="700">7–13 pp</text>
+
+    <text x="40" y="184" fill="#e8eaed" font-weight="700">Step 7 local-contrast</text>
+    <rect x="220" y="170" width="150" height="26" rx="4" fill="#34d399"/>
+    <text x="378" y="188" fill="#34d399" font-weight="700">5–15 pp ✓</text>
+
+    <text x="40" y="226" fill="#e8eaed">Step 9 multi-scale</text>
+    <rect x="220" y="212" width="130" height="26" rx="4" fill="#60a5fa"/>
+    <text x="358" y="230" fill="#60a5fa" font-weight="700">5–13 pp</text>
+  </g>
+</svg>
+<div class="cap"><b>The verdict.</b> The global-wall methods are “broken instruments” — they measure the
+<i>camera exposure</i>, not the material (44 pp swing!). Step 7 drops to <b>5–15 pp</b>, sitting right
+on the natural-variation floor. That’s the proof: its numbers finally track the material instead of the lighting.</div>
+</div>
+
+<!-- ============================================================= -->
+<h2 id="recipe">7. The full Step 7 recipe (the plumbing)</h2>
+<p>The local-contrast threshold is the heart, but it’s wrapped in 3 supporting steps,
+<b>each fixing one specific visible flaw</b> (the thesis reports every one — no silent operations):</p>
+
+<div class="pipe">
+  <div class="box"><b>① Smooth</b><span>Median blur. Wipes fine matrix grain so micro-shadows don’t become fake pores.</span></div>
+  <div class="arrow">→</div>
+  <div class="box" style="border-color:#34d399"><b>② Threshold</b><span>The local-contrast rule above. The actual “what is a pore” decision.</span></div>
+  <div class="arrow">→</div>
+  <div class="box"><b>③ Fill holes</b><span>Big pores get detected as a ring with a hollow centre — fill the centre back in.</span></div>
+  <div class="arrow">→</div>
+  <div class="box"><b>④ Despeckle</b><span>Drop blobs too tiny to be a real pore (noise specks).</span></div>
+</div>
+
+<div class="callout">
+<b>A bug worth knowing (③):</b> the naive “fill every enclosed hole” painted the <i>entire image</i> red —
+because the pore network is all connected, so every patch of matrix is technically “enclosed” by pores.
+The fix: fill an enclosed region <b>only if it’s as dark as the pore rim around it</b> (a hollow pore centre is
+dark; a trapped piece of matrix is bright, so it’s left alone).
+</div>
+
+<h3>Where Step 7 sits among all the attempts</h3>
+<table>
+<tr><th>#</th><th>Method</th><th>Verdict</th><th>Why</th></tr>
+<tr><td>1</td><td>Otsu (global auto)</td><td><span class="tag rej">REJECTED</span></td><td>No histogram valley → calls 74% pore</td></tr>
+<tr><td>3</td><td>Fixed wall by hand</td><td><span class="tag rej">REJECTED</span></td><td>Good on one photo, 44 pp swing across photos</td></tr>
+<tr><td>5</td><td>Brightness-normalize + wall</td><td><span class="tag rej">REJECTED</span></td><td>Exposure isn’t a recoverable gain; barely helped</td></tr>
+<tr><td>6</td><td>Adaptive mean (constant margin)</td><td><span class="tag now">PARTIAL</span></td><td>Fixed consistency, but speckle + hollow pores</td></tr>
+<tr><td><b>7</b></td><td><b>Local-contrast (Niblack)</b></td><td><span class="tag win">SURVIVOR</span></td><td>Margin scales with local contrast → 5–15 pp</td></tr>
+<tr><td>9</td><td>Multi-scale (two window sizes)</td><td><span class="tag now">CURRENT</span></td><td>Also catches small pores inside dark zones; awaiting sign-off</td></tr>
+</table>
+
+<!-- ============================================================= -->
+<h2 id="bottom">8. Bottom line</h2>
+<div class="card">
+<p style="margin-top:0"><b>Otsu asks one question for the whole image:</b> “darker than 84?” — and on these SEM
+images, where pores and dark matrix overlap in brightness and lighting drifts across the frame,
+there <i>is</i> no single right answer. So it fails.</p>
+<p style="margin-bottom:0"><b>Step 7 asks the right question per pixel:</b> “darker than your own neighbourhood, by an amount
+scaled to the local contrast?” That makes the decision <span class="good">immune to exposure and shading</span>,
+which is exactly why the same sample finally reads the same porosity every time — the one objective
+test that all the global methods flunked.</p>
+</div>
+
+<div class="footer">
+Sources in this repo: <code>software/pore/pipeline.py</code> (the app’s recipe) and, on branch
+<code>feat/x50-pore-size-distribution</code>,
+<code>software/classical/steps/TECHNIQUES_LOG.md</code> + <code>step7_recipe.py</code> (the original
+derivation, figures, and evidence). Numbers (74%, 44 pp, 5–15 pp, 6–24 pp floor) are quoted from the
+techniques log. Diagrams here are schematic illustrations of the ideas, not the actual SEM plots —
+those live in <code>software/classical/steps/out/</code>.
+</div>
+
+</div>
+</body>
+</html>

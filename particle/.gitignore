@@ -1,0 +1,7 @@
+.venv/
+.cache/
+
+# Generated figures / experiment output images (reproducible from the scripts)
+*.png
+*.gif
+figures/

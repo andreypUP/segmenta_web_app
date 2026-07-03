@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How the pore-counter works — the simple version</title>
+<style>
+  :root{
+    --bg:#fbf7f0; --card:#ffffff; --ink:#2b2724; --muted:#7c736b;
+    --pore:#e4572e; --solid:#c9bfb4; --good:#2a9d68; --bad:#e4572e;
+    --accent:#3a7ca5; --line:#ece4d8; --warm:#f4a259;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:17px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  .wrap{max-width:780px;margin:0 auto;padding:46px 22px 110px}
+  h1{font-size:34px;line-height:1.2;margin:0 0 8px}
+  .lead{color:var(--muted);font-size:20px;margin:0 0 8px}
+  h2{font-size:25px;margin:50px 0 4px}
+  .num{display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;
+    border-radius:50%;background:var(--accent);color:#fff;font-weight:800;font-size:18px;
+    margin-right:12px;vertical-align:middle}
+  p{margin:14px 0}
+  .big{font-size:19px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:18px;
+    padding:22px 26px;margin:22px 0;box-shadow:0 1px 0 rgba(0,0,0,.02)}
+  .fig{background:var(--card);border:1px solid var(--line);border-radius:18px;
+    padding:20px;margin:24px 0;text-align:center}
+  .cap{color:var(--muted);font-size:15px;margin-top:12px;text-align:left;line-height:1.55}
+  .cap b{color:var(--ink)}
+  .pore{color:var(--pore);font-weight:700}
+  .good{color:var(--good);font-weight:700}
+  .bad{color:var(--bad);font-weight:700}
+  .quote{font-size:22px;font-weight:700;text-align:center;color:var(--accent);
+    margin:18px 0;line-height:1.4}
+  .quote.bad{color:var(--bad)}
+  .quote.good{color:var(--good)}
+  .panel{border-left:5px solid var(--warm);background:#fff8ef;border-radius:0 12px 12px 0;
+    padding:14px 20px;margin:22px 0}
+  .panel.good{border-color:var(--good);background:#f0faf5}
+  .panel.bad{border-color:var(--bad);background:#fdf1ec}
+  .emoji{font-size:22px}
+  .footer{color:var(--muted);font-size:14px;margin-top:60px;border-top:1px solid var(--line);
+    padding-top:18px}
+  b.h{color:var(--accent)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>How the pore-counter works 🔬</h1>
+<p class="lead">No maths. Just the idea, with pictures.</p>
+
+<div class="card big">
+<b class="h">The goal in one line:</b> we have grey microscope photos of a ceramic material, and we want
+the computer to find the tiny <span class="pore">holes</span> (called <b>pores</b>) and measure how
+much of the material is hole. Think of it like measuring how spongy a sponge is — but from a photo.
+</div>
+
+<!-- ===================== 1 ===================== -->
+<h2><span class="num">1</span>What the computer sees</h2>
+<p>The computer doesn’t see “holes.” It just sees a grid of grey dots — some <b>dark</b>, some
+<b>light</b>. The holes show up as the <span class="pore">dark</span> spots, and the solid material is
+the <span style="color:#8a8077;font-weight:700">lighter</span> stuff around them.</p>
+
+<div class="fig">
+<svg viewBox="0 0 700 220" width="100%" role="img" aria-label="A grey photo where dark blobs are holes and light areas are solid material">
+  <rect x="20" y="20" width="320" height="180" rx="10" fill="#bdb3a6"/>
+  <!-- dark pore blobs -->
+  <ellipse cx="95" cy="80" rx="34" ry="26" fill="#4a423b"/>
+  <ellipse cx="220" cy="60" rx="22" ry="18" fill="#4a423b"/>
+  <ellipse cx="260" cy="140" rx="40" ry="30" fill="#4a423b"/>
+  <ellipse cx="120" cy="160" rx="18" ry="14" fill="#4a423b"/>
+  <ellipse cx="170" cy="115" rx="10" ry="9" fill="#4a423b"/>
+  <text x="180" y="212" fill="#7c736b" font-size="13" text-anchor="middle">a grey microscope photo</text>
+
+  <text x="370" y="115" font-size="30" fill="#7c736b">→</text>
+
+  <g font-size="15">
+    <ellipse cx="445" cy="70" rx="18" ry="14" fill="#4a423b"/>
+    <text x="475" y="75" fill="#2b2724">dark spot = a <tspan fill="#e4572e" font-weight="700">hole (pore)</tspan></text>
+    <rect x="430" y="120" width="30" height="24" rx="5" fill="#c9bfb4"/>
+    <text x="475" y="138" fill="#2b2724">light = solid material</text>
+  </g>
+</svg>
+<div class="cap">So the whole job boils down to one question, asked for every dot in the photo:
+<b>“Is this spot a hole, or is it solid?”</b></div>
+</div>
+
+<!-- ===================== 2 ===================== -->
+<h2><span class="num">2</span>The obvious idea (that doesn’t work)</h2>
+<p>The obvious idea: pick one darkness level and say <i>“anything darker than this is a hole.”</i>
+Like an inspector holding up a single grey paint chip and comparing every spot to it.</p>
+
+<div class="quote bad">“Darker than <u>this</u> grey? → it’s a hole. Otherwise → solid.”</div>
+
+<p>This is the famous textbook method (its name is <b>Otsu</b>). It sounds reasonable… until you remember
+one thing about real photos: <b>the lighting is never even.</b></p>
+
+<div class="fig">
+<svg viewBox="0 0 700 240" width="100%" role="img" aria-label="A photo brighter on one side and darker on the other; one fixed rule fails on both sides">
+  <!-- gradient photo: bright left, dark right -->
+  <defs>
+    <linearGradient id="lit" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#d8cdbf"/>
+      <stop offset="1" stop-color="#8c8276"/>
+    </linearGradient>
+  </defs>
+  <rect x="30" y="30" width="640" height="150" rx="10" fill="url(#lit)"/>
+  <text x="80" y="22" fill="#7c736b" font-size="13">bright side ☀️</text>
+  <text x="560" y="22" fill="#7c736b" font-size="13">shadowy side 🌑</text>
+
+  <!-- a real hole on the bright side (medium dark) -->
+  <ellipse cx="150" cy="105" rx="26" ry="22" fill="#6b6258"/>
+  <text x="150" y="200" fill="#2a9d68" font-size="13" text-anchor="middle" font-weight="700">a real hole…</text>
+  <text x="150" y="218" fill="#7c736b" font-size="12" text-anchor="middle">but it’s lit, so not THAT dark</text>
+
+  <!-- solid but in shadow (also dark) -->
+  <rect x="520" y="80" width="60" height="50" rx="6" fill="#5b5249"/>
+  <text x="550" y="200" fill="#e4572e" font-size="13" text-anchor="middle" font-weight="700">solid material…</text>
+  <text x="550" y="218" fill="#7c736b" font-size="12" text-anchor="middle">but in shadow, so it looks dark</text>
+</svg>
+<div class="cap"><b>One fixed rule can’t win.</b> Set the chip dark, and you <span class="bad">miss real holes</span>
+sitting on the bright side. Set it light, and ordinary material in the <span class="bad">shadows gets
+mistaken for holes</span>. The dark-because-it’s-a-hole and dark-because-it’s-shadowed spots look the
+same to a single chip. There’s no one grey that works everywhere in the photo.</div>
+</div>
+
+<!-- ===================== 3 ===================== -->
+<h2><span class="num">3</span>The smart idea (that does work)</h2>
+<p>Here’s the trick the project uses, called <b>Step 7</b>. Instead of comparing every spot to one fixed
+grey, compare each spot <b>to its own immediate surroundings.</b></p>
+
+<div class="quote good">“Is this spot darker than the area right around it?”</div>
+
+<div class="panel good">
+<span class="emoji">☕</span> <b>Think of a coffee stain on a tablecloth.</b> You can spot the stain instantly
+whether the room is bright or dim — because you’re not comparing it to some fixed shade of white, you’re
+comparing it to <i>the cloth right next to it.</i> A hole is just a “stain” that’s darker than the
+material around it. That comparison works in bright light <i>and</i> in shadow.
+</div>
+
+<div class="fig">
+<svg viewBox="0 0 700 240" width="100%" role="img" aria-label="Each spot is compared to the ring of material around it, so lighting no longer matters">
+  <!-- bright-side example -->
+  <rect x="40" y="40" width="240" height="150" rx="10" fill="#d3c8ba"/>
+  <text x="160" y="30" fill="#7c736b" font-size="13" text-anchor="middle">on the bright side</text>
+  <circle cx="160" cy="115" r="60" fill="none" stroke="#3a7ca5" stroke-width="2" stroke-dasharray="5 5"/>
+  <ellipse cx="160" cy="115" rx="26" ry="22" fill="#7a7064"/>
+  <text x="160" y="205" fill="#2a9d68" font-size="13" text-anchor="middle" font-weight="700">darker than its ring ✓ → hole</text>
+
+  <!-- shadow-side example -->
+  <rect x="420" y="40" width="240" height="150" rx="10" fill="#8c8276"/>
+  <text x="540" y="30" fill="#7c736b" font-size="13" text-anchor="middle">on the shadowy side</text>
+  <circle cx="540" cy="115" r="60" fill="none" stroke="#3a7ca5" stroke-width="2" stroke-dasharray="5 5"/>
+  <rect x="512" y="92" width="56" height="46" rx="6" fill="#867c70"/>
+  <text x="540" y="205" fill="#e4572e" font-size="13" text-anchor="middle" font-weight="700">same as its ring ✗ → solid</text>
+</svg>
+<div class="cap"><b>The blue dashed circle is “the neighbourhood.”</b> Left: even though the whole area is
+bright, the spot is clearly darker than its ring → it’s a hole. Right: the shadowy patch looks dark, but
+it’s no darker than the shadowy ring around it → it’s just solid material in shadow, correctly left
+alone. <b>The uneven lighting cancels out</b>, because both the spot and its ring are dimmed by the same
+shadow.</div>
+</div>
+
+<!-- ===================== 4 ===================== -->
+<h2><span class="num">4</span>How do we know it’s actually better?</h2>
+<p>We can’t just trust our eyes. So we use a simple fairness test — the same one you’d use to check if a
+bathroom scale is broken.</p>
+
+<div class="panel">
+<span class="emoji">⚖️</span> <b>The broken-scale test.</b> Step on a scale and it says <b>60 kg</b>. Step on again:
+<b>110 kg</b>. You don’t need to know your real weight to know that scale is <span class="bad">broken</span> —
+it should give the <i>same</i> answer for the <i>same</i> you.
+</div>
+
+<p>So we photograph the <b>same material several times</b> and check: does the computer report the same
+“spongi-ness” (porosity) each time? A good method should. Here’s what happened:</p>
+
+<div class="fig">
+<svg viewBox="0 0 700 250" width="100%" role="img" aria-label="The fixed-rule method gives wildly different answers; Step 7 gives consistent answers">
+  <!-- OLD method -->
+  <text x="175" y="28" fill="#e4572e" font-size="16" font-weight="700" text-anchor="middle">Old fixed-grey rule 😞</text>
+  <text x="175" y="48" fill="#7c736b" font-size="13" text-anchor="middle">same material, 4 photos:</text>
+  <g font-size="20" font-weight="700">
+    <rect x="40" y="65"  width="60" height="46" rx="8" fill="#fde3da"/><text x="70"  y="95" fill="#e4572e" text-anchor="middle">12%</text>
+    <rect x="115" y="65" width="60" height="46" rx="8" fill="#fde3da"/><text x="145" y="95" fill="#e4572e" text-anchor="middle">31%</text>
+    <rect x="190" y="65" width="60" height="46" rx="8" fill="#fde3da"/><text x="220" y="95" fill="#e4572e" text-anchor="middle">44%</text>
+    <rect x="265" y="65" width="60" height="46" rx="8" fill="#fde3da"/><text x="295" y="95" fill="#e4572e" text-anchor="middle">56%</text>
+  </g>
+  <text x="175" y="140" fill="#e4572e" font-size="14" text-anchor="middle" font-weight="700">all over the place — broken! </text>
+
+  <!-- STEP 7 -->
+  <text x="525" y="28" fill="#2a9d68" font-size="16" font-weight="700" text-anchor="middle">Step 7 (ask the neighbours) 😀</text>
+  <text x="525" y="48" fill="#7c736b" font-size="13" text-anchor="middle">same material, 4 photos:</text>
+  <g font-size="20" font-weight="700">
+    <rect x="390" y="65" width="60" height="46" rx="8" fill="#e3f3eb"/><text x="420" y="95" fill="#2a9d68" text-anchor="middle">28%</text>
+    <rect x="465" y="65" width="60" height="46" rx="8" fill="#e3f3eb"/><text x="495" y="95" fill="#2a9d68" text-anchor="middle">31%</text>
+    <rect x="540" y="65" width="60" height="46" rx="8" fill="#e3f3eb"/><text x="570" y="95" fill="#2a9d68" text-anchor="middle">26%</text>
+    <rect x="615" y="65" width="60" height="46" rx="8" fill="#e3f3eb"/><text x="645" y="95" fill="#2a9d68" text-anchor="middle">33%</text>
+  </g>
+  <text x="525" y="140" fill="#2a9d68" font-size="14" text-anchor="middle" font-weight="700">close together — trustworthy ✓</text>
+
+  <line x1="350" y1="60" x2="350" y2="155" stroke="#ece4d8" stroke-width="2"/>
+</svg>
+<div class="cap"><b>This is the proof.</b> The old rule swings from 12% to 56% for the <i>same material</i> —
+it was really measuring the <i>lighting</i>, not the material. Step 7’s answers stay close together, so we
+can finally trust the number. <span style="color:#7c736b">(Illustrative figures; the real spreads are in
+the project’s log.)</span></div>
+</div>
+
+<!-- ===================== 5 ===================== -->
+<h2><span class="num">5</span>A few finishing touches</h2>
+<p>After the main “ask the neighbours” step, the computer tidies up the result — and each tidy-up fixes a
+specific, visible mistake:</p>
+
+<div class="card">
+<p style="margin-top:0"><span class="emoji">🧹</span> <b>Smooth out the speckles.</b> Real materials have fine
+grainy texture. A quick blur first, so tiny specks of grain aren’t mistaken for holes.</p>
+<p><span class="emoji">🍩</span> <b>Fill in hollow holes.</b> Big holes sometimes get detected only as a ring,
+with an empty middle (like a donut). We fill the middle back in so a big hole counts as one whole hole.</p>
+<p style="margin-bottom:0"><span class="emoji">✂️</span> <b>Drop the dust.</b> Anything far too small to be a
+real hole is thrown out as noise.</p>
+</div>
+
+<p class="cap" style="text-align:center">Nothing here is hidden — the project deliberately writes down
+<i>every</i> step and the exact problem it solves. That honesty is part of the thesis.</p>
+
+<!-- ===================== bottom ===================== -->
+<h2><span class="num">★</span>The whole thing in two sentences</h2>
+<div class="card big">
+<p style="margin-top:0">The old way asked <span class="bad">“Is this spot darker than one fixed grey?”</span> —
+which fails because photo lighting is uneven, so shadows look like holes and lit holes look like solid.</p>
+<p style="margin-bottom:0">Step 7 asks <span class="good">“Is this spot darker than the area right around
+it?”</span> — like spotting a stain on a tablecloth in any light. That small change is why the computer
+finally gives the <b>same, trustworthy answer</b> for the same material every time. ✅</p>
+</div>
+
+<div class="footer">
+A simplified, picture-first explanation of the “Step 7 / local-contrast” method used in the pore-analysis
+app (<code>software/pore/</code>). For the technical version with the real formula and data, see
+<code>step7-local-contrast-explained.html</code> in this same folder.
+</div>
+
+</div>
+</body>
+</html>
